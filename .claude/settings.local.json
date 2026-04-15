@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find '/Users/orareny/Desktop/Warp Test' -type f -name *.py -o -name *.js -o -name *.ts -o -name *.cpp -o -name *.java -o -name *.rs -o -name *.go)",
+      "Bash(find '/Users/orareny/Desktop/Snake Game 3D ' -type f \\\\\\(-name *.js -o -name *.json -o -name *.css -o -name *.html -o -name *.md \\\\\\))",
+      "Bash(npm -v)",
+      "Bash(xcode-select -p)",
+      "Bash(python3 -c \"import os; path=os.path.expanduser\\('~/Desktop'\\); items=os.listdir\\(path\\); [print\\(repr\\(i\\)\\) for i in items if 'snake' in i.lower\\(\\) or 'Snake' in i]\")",
+      "Bash(git -C ~/Desktop/\"Snake Game 3D \" status)",
+      "Bash(gh --version)",
+      "Bash(gh auth:*)",
+      "Bash(brew install:*)"
+    ]
+  }
+}

@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>3D Snake</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #0a0a0f; overflow: hidden; font-family: 'Courier New', monospace; }
+    canvas { display: block; }
+    :root { --accent: #00ff88; --sub: #44bb77; }
+    #ui {
+      position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+      text-align: center; pointer-events: none; z-index: 10;
+    }
+    #level-name { font-size: 12px; letter-spacing: 5px; color: var(--accent); margin-bottom: 4px; }
+    #score { font-size: 28px; font-weight: bold; color: var(--accent); text-shadow: 0 0 12px var(--accent); }
+    #score-next { font-size: 13px; color: var(--sub); margin-top: 3px; }
+    #high-score { font-size: 13px; color: var(--sub); margin-top: 3px; }
+    #overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: var(--accent); z-index: 20;
+    }
+    #overlay h1 { font-size: 52px; letter-spacing: 6px; text-shadow: 0 0 24px var(--accent); margin-bottom: 12px; }
+    #overlay .sub { font-size: 16px; color: var(--sub); margin-bottom: 36px; }
+    #overlay .controls { font-size: 12px; color: var(--sub); opacity: 0.55; line-height: 2.2; }
+    #overlay button {
+      background: transparent; border: 2px solid var(--accent); color: var(--accent);
+      padding: 12px 40px; font-size: 18px; font-family: inherit;
+      cursor: pointer; letter-spacing: 3px; margin-bottom: 28px;
+      transition: all 0.2s; text-transform: uppercase;
+    }
+    #overlay button:hover { background: var(--accent); color: #0a0a0f; box-shadow: 0 0 20px var(--accent); }
+    #overlay.hidden { display: none; }
+    #game-over-msg { font-size: 40px; letter-spacing: 4px; text-shadow: 0 0 20px #ff4455; color: #ff4455; margin-bottom: 12px; }
+    #final-score { font-size: 20px; color: #aaffcc; margin-bottom: 28px; }
+    #hint {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      color: var(--sub); font-size: 12px; pointer-events: none; z-index: 10; opacity: 0.35;
+    }
+    #lives { font-size: 18px; margin-top: 4px; letter-spacing: 4px; }
+    #ai-warning {
+      position: fixed; top: 20px; right: 24px; color: #cc00ff;
+      font-size: 11px; letter-spacing: 3px; pointer-events: none; z-index: 10;
+      text-shadow: 0 0 8px #cc00ff; display: none;
+    }
+    #pause-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      color: var(--accent); z-index: 20;
+    }
+    #pause-overlay h2 { font-size: 48px; letter-spacing: 8px; text-shadow: 0 0 20px var(--accent); margin-bottom: 16px; }
+    #pause-overlay p { font-size: 13px; color: var(--sub); opacity: 0.7; }
+    #pause-overlay.hidden { display: none; }
+    .btn-row { display: flex; gap: 16px; margin-top: 32px; }
+    .btn-quit {
+      background: transparent; border: 2px solid #ff4455; color: #ff4455;
+      padding: 12px 40px; font-size: 18px; font-family: inherit;
+      cursor: pointer; letter-spacing: 3px; text-transform: uppercase; transition: all 0.2s;
+    }
+    .btn-quit:hover { background: #ff4455; color: #0a0a0f; box-shadow: 0 0 20px #ff4455; }
+  </style>
+</head>
+<body>
+<div id="ui">
+  <div id="level-name">LEVEL 1</div>
+  <div id="score">0</div>
+  <div id="score-next">0 / 30</div>
+  <div id="lives"></div>
+  <div id="high-score">BEST: 0</div>
+</div>
+<div id="overlay">
+  <h1>SNAKE 3D</h1>
+  <p class="sub">Navigate the grid. Don't bite yourself.</p>
+  <button id="start-btn">START</button>
+  <div class="controls">
+    ARROW KEYS — move &nbsp;|&nbsp; T — 3rd-person view
+  </div>
+</div>
+<div id="hint">Arrow keys · T toggle camera · ESC pause</div>
+<div id="pause-overlay" class="hidden">
+  <h2>PAUSED</h2>
+  <p>Press ESC to resume</p>
+</div>
+<div id="ai-warning">⚠ AI OPPONENT</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ── Sound ─────────────────────────────────────────────────────────────────────
+const eatSound = new Audio('/Users/orareny/Desktop/Snake Game 3D /Cymatics - Retro FX 2.wav');
+eatSound.volume = 0.7;
+const levelUpSound = new Audio('/Users/orareny/Desktop/Snake Game 3D /Cymatics - Gravity Switch FX 3 - AMaj7.wav');
+levelUpSound.volume = 0.8;
+const startSound = new Audio('/Users/orareny/Desktop/Snake Game 3D /Cymatics - Galaxy Rush Impact FX 8.wav');
+startSound.volume = 0.8;
+function playStartSound() { startSound.currentTime = 0; startSound.play(); }
+const gameOverSound = new Audio('/Users/orareny/Desktop/Snake Game 3D /Cymatics - Hero Death FX - GMaj9 Variation.wav');
+gameOverSound.volume = 0.8;
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+const GRID = 20;
+const SPEED_UP_EVERY = 5;
+
+// ── Level configs ─────────────────────────────────────────────────────────────
+const LEVELS = [
+  {
+    num: 1, name: 'LEVEL 1', scoreTarget: 30,
+    tickStart: 180, tickMin: 60,
+    bg: 0x0a0a0f, fog: 0x0a0a0f, fogDensity: 0.025, ambient: 0x112233,
+    floor: 0x0d1f12, gridLine: 0x1a3a2a,
+    wall: 0x00ff88, wallEmissive: 0x003311,
+    snakeHead: 0x00ff88, snakeHeadEmissive: 0x004422,
+    snakeBody: 0x00cc66, snakeBodyEmissive: 0x001a0d,
+    food: 0xff3355, foodEmissive: 0x550011, foodLight: 0xff3355,
+    pointLight: 0x00ff88, particle: 0xffdd44,
+    uiAccent: '#00ff88', uiSub: '#44bb77', hasAI: false,
+  },
+  {
+    num: 2, name: 'LEVEL 2', scoreTarget: 60,
+    tickStart: 140, tickMin: 48,
+    bg: 0x05050f, fog: 0x05050f, fogDensity: 0.028, ambient: 0x111133,
+    floor: 0x0d0d20, gridLine: 0x1a1a3a,
+    wall: 0x4488ff, wallEmissive: 0x001133,
+    snakeHead: 0x44aaff, snakeHeadEmissive: 0x002244,
+    snakeBody: 0x2266cc, snakeBodyEmissive: 0x001122,
+    food: 0xff8800, foodEmissive: 0x442200, foodLight: 0xff8800,
+    pointLight: 0x44aaff, particle: 0xff8800,
+    uiAccent: '#44aaff', uiSub: '#2277aa', hasAI: false,
+  },
+  {
+    num: 3, name: 'LEVEL 3', scoreTarget: 90,
+    tickStart: 110, tickMin: 38,
+    bg: 0x0f0505, fog: 0x0f0505, fogDensity: 0.030, ambient: 0x221111,
+    floor: 0x1a0d0d, gridLine: 0x3a1a1a,
+    wall: 0xff4422, wallEmissive: 0x331100,
+    snakeHead: 0xff6600, snakeHeadEmissive: 0x441100,
+    snakeBody: 0xcc3300, snakeBodyEmissive: 0x220800,
+    food: 0xffee00, foodEmissive: 0x443300, foodLight: 0xffee00,
+    pointLight: 0xff6600, particle: 0xffee00,
+    uiAccent: '#ff6600', uiSub: '#aa4422', hasAI: true,
+    aiHead: 0xcc00ff, aiHeadEmissive: 0x440055,
+    aiBody: 0x8800cc, aiBodyEmissive: 0x220033,
+  },
+  {
+    num: 4, name: 'LEVEL 4', scoreTarget: 120,
+    tickStart: 95, tickMin: 32,
+    bg: 0x08000f, fog: 0x08000f, fogDensity: 0.032, ambient: 0x1a0033,
+    floor: 0x120020, gridLine: 0x2a0044,
+    wall: 0xcc00ff, wallEmissive: 0x330044,
+    snakeHead: 0xdd44ff, snakeHeadEmissive: 0x440066,
+    snakeBody: 0xaa22cc, snakeBodyEmissive: 0x220044,
+    food: 0x00ffcc, foodEmissive: 0x004433, foodLight: 0x00ffcc,
+    pointLight: 0xdd44ff, particle: 0x00ffcc,
+    uiAccent: '#cc00ff', uiSub: '#8844aa', hasAI: true,
+    aiHead: 0xff2244, aiHeadEmissive: 0x550011,
+    aiBody: 0xcc0022, aiBodyEmissive: 0x330008,
+  },
+  {
+    num: 5, name: 'LEVEL 5', scoreTarget: 150,
+    tickStart: 80, tickMin: 26,
+    bg: 0x0f0a00, fog: 0x0f0a00, fogDensity: 0.035, ambient: 0x332200,
+    floor: 0x1a1400, gridLine: 0x3a2a00,
+    wall: 0xffcc00, wallEmissive: 0x443300,
+    snakeHead: 0xffdd00, snakeHeadEmissive: 0x554400,
+    snakeBody: 0xccaa00, snakeBodyEmissive: 0x332800,
+    food: 0xff0066, foodEmissive: 0x440018, foodLight: 0xff0066,
+    pointLight: 0xffdd00, particle: 0xff0066,
+    uiAccent: '#ffcc00', uiSub: '#aa8822', hasAI: true,
+    aiHead: 0x00ccff, aiHeadEmissive: 0x003344,
+    aiBody: 0x0088aa, aiBodyEmissive: 0x002233,
+  },
+];
+
+// ── Renderer / Scene / Camera ─────────────────────────────────────────────────
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0a0f);
+scene.fog = new THREE.FogExp2(0x0a0a0f, 0.025);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 28, 0);
+camera.lookAt(0, 0, 0);
+
+// ── Lights ────────────────────────────────────────────────────────────────────
+const ambientLight = new THREE.AmbientLight(0x112233, 1.2);
+scene.add(ambientLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
+dirLight.position.set(15, 30, 20);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.camera.near = 1; dirLight.shadow.camera.far = 100;
+dirLight.shadow.camera.left = dirLight.shadow.camera.bottom = -20;
+dirLight.shadow.camera.right = dirLight.shadow.camera.top = 20;
+scene.add(dirLight);
+
+const pointLight = new THREE.PointLight(0x00ff88, 2, 30);
+scene.add(pointLight);
+
+const foodLight = new THREE.PointLight(0xff3355, 3, 4);
+scene.add(foodLight);
+
+// ── Shared geometry ───────────────────────────────────────────────────────────
+const segGeo = new THREE.BoxGeometry(0.85, 0.85, 0.85);
+const foodGeo = new THREE.SphereGeometry(0.45, 16, 12);
+const particleGeo = new THREE.SphereGeometry(0.08, 4, 4);
+
+// ── Particles ─────────────────────────────────────────────────────────────────
+const particles = [];
+
+function spawnParticles(pos, color) {
+  for (let i = 0; i < 14; i++) {
+    const m = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({ color }));
+    m.position.copy(pos);
+    const vel = new THREE.Vector3(
+      (Math.random() - 0.5) * 0.3, Math.random() * 0.3 + 0.1, (Math.random() - 0.5) * 0.3,
+    );
+    scene.add(m);
+    particles.push({ mesh: m, vel, life: 1.0 });
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.life -= dt * 2;
+    p.vel.y -= dt * 0.5;
+    p.mesh.position.addScaledVector(p.vel, dt * 60);
+    p.mesh.material.opacity = p.life;
+    p.mesh.material.transparent = true;
+    if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+  }
+}
+
+// ── Grid builder (per-level colors) ──────────────────────────────────────────
+let gridGroup = null;
+
+function buildGrid(cfg) {
+  const group = new THREE.Group();
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(GRID, GRID),
+    new THREE.MeshStandardMaterial({ color: cfg.floor, roughness: 0.9, metalness: 0.1 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.5;
+  floor.receiveShadow = true;
+  group.add(floor);
+
+  const lineMat = new THREE.LineBasicMaterial({ color: cfg.gridLine, transparent: true, opacity: 0.5 });
+  for (let i = 0; i <= GRID; i++) {
+    const x = i - GRID / 2;
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x,-0.49,-GRID/2), new THREE.Vector3(x,-0.49,GRID/2)]),
+      lineMat
+    ));
+    group.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-GRID/2,-0.49,x), new THREE.Vector3(GRID/2,-0.49,x)]),
+      lineMat
+    ));
+  }
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: cfg.wall, emissive: cfg.wallEmissive, roughness: 0.5 });
+  [
+    { geo: new THREE.BoxGeometry(GRID,0.08,0.08), pos:[0,-0.46, GRID/2] },
+    { geo: new THREE.BoxGeometry(GRID,0.08,0.08), pos:[0,-0.46,-GRID/2] },
+    { geo: new THREE.BoxGeometry(0.08,0.08,GRID), pos:[ GRID/2,-0.46,0] },
+    { geo: new THREE.BoxGeometry(0.08,0.08,GRID), pos:[-GRID/2,-0.46,0] },
+  ].forEach(({ geo, pos }) => {
+    const m = new THREE.Mesh(geo, wallMat); m.position.set(...pos); group.add(m);
+  });
+
+  return group;
+}
+
+// ── Level theme ───────────────────────────────────────────────────────────────
+let snakeHeadMat, snakeBodyMat, foodMat, currentParticleColor;
+
+function applyTheme(cfg) {
+  scene.background.setHex(cfg.bg);
+  scene.fog.color.setHex(cfg.fog);
+  scene.fog.density = cfg.fogDensity;
+  ambientLight.color.setHex(cfg.ambient);
+  pointLight.color.setHex(cfg.pointLight);
+  foodLight.color.setHex(cfg.foodLight);
+
+  if (gridGroup) scene.remove(gridGroup);
+  gridGroup = buildGrid(cfg);
+  scene.add(gridGroup);
+
+  snakeHeadMat = new THREE.MeshStandardMaterial({ color: cfg.snakeHead, emissive: cfg.snakeHeadEmissive, roughness: 0.3, metalness: 0.6 });
+  snakeBodyMat = new THREE.MeshStandardMaterial({ color: cfg.snakeBody, emissive: cfg.snakeBodyEmissive, roughness: 0.5, metalness: 0.4 });
+  foodMat      = new THREE.MeshStandardMaterial({ color: cfg.food,      emissive: cfg.foodEmissive,      roughness: 0.2, metalness: 0.8 });
+  currentParticleColor = cfg.particle;
+
+  document.documentElement.style.setProperty('--accent', cfg.uiAccent);
+  document.documentElement.style.setProperty('--sub',    cfg.uiSub);
+  document.getElementById('level-name').textContent = cfg.name;
+  document.getElementById('ai-warning').style.display = cfg.hasAI ? 'block' : 'none';
+}
+
+// ── Game state ────────────────────────────────────────────────────────────────
+let currentLevel = 1;
+let snake = [], dir, nextDir;
+let foodMesh = null, foodPos;
+let score = 0, highScore = 0, lives = 3;
+let tickInterval, lastTick;
+let running = false, dead = false;
+
+const scoreEl     = document.getElementById('score');
+const scoreNextEl = document.getElementById('score-next');
+const highScoreEl = document.getElementById('high-score');
+const livesEl     = document.getElementById('lives');
+const overlay     = document.getElementById('overlay');
+
+// ── AI state ──────────────────────────────────────────────────────────────────
+let aiSnake = [], aiDir = { x:-1, y:0, z:0 }, aiActive = false;
+let aiHeadMat, aiBodyMat;
+
+// ── Grid helpers ──────────────────────────────────────────────────────────────
+function gridToWorld(g) { return new THREE.Vector3(g.x, g.y, g.z); }
+function cellKey(c) { return `${c.x},${c.z}`; }
+
+function randomCell() {
+  const occ = new Set([...snake.map(cellKey), ...aiSnake.map(cellKey)]);
+  let cell, tries = 0;
+  do {
+    cell = { x: Math.floor(Math.random()*GRID) - GRID/2, y:0, z: Math.floor(Math.random()*GRID) - GRID/2 };
+    tries++;
+  } while (occ.has(cellKey(cell)) && tries < 500);
+  return cell;
+}
+
+// ── Init / Spawn ──────────────────────────────────────────────────────────────
+function initGame(keepScore = false) {
+  const cfg = LEVELS[currentLevel - 1];
+  applyTheme(cfg);
+
+  snake.forEach(s => scene.remove(s.mesh));
+  snake = [];
+  if (foodMesh) { scene.remove(foodMesh); foodMesh = null; }
+  clearAI();
+
+  dir = { x:1, y:0, z:0 };
+  nextDir = { x:1, y:0, z:0 };
+  if (!keepScore) score = 0;
+  lives = 3;
+  tickInterval = cfg.tickStart;
+  dead = false;
+  paused = false;
+  pauseOverlay.classList.add('hidden');
+
+  scoreEl.textContent = score;
+  updateHUD();
+  updateLivesHUD();
+
+  for (let i = 2; i >= 0; i--) {
+    const pos = { x:-i, y:0, z:0 };
+    const mesh = new THREE.Mesh(segGeo, i === 0 ? snakeHeadMat.clone() : snakeBodyMat.clone());
+    mesh.position.copy(gridToWorld(pos));
+    mesh.castShadow = true;
+    scene.add(mesh);
+    snake.push({ ...pos, mesh });
+  }
+
+  spawnFood();
+  if (cfg.hasAI) initAI();
+
+  running = true;
+  lastTick = performance.now();
+  const h = snake[snake.length-1].mesh.position;
+  tpHeadPrev.copy(h); tpHeadCurr.copy(h);
+}
+
+function updateHUD() {
+  const cfg = LEVELS[currentLevel - 1];
+  scoreNextEl.textContent = `${score} / ${cfg.scoreTarget}`;
+  if (score > highScore) {
+    highScore = score;
+    highScoreEl.textContent = `BEST: ${highScore}`;
+  }
+}
+
+function updateLivesHUD() {
+  livesEl.textContent = '\u2764\ufe0f'.repeat(lives);
+}
+
+function respawnPlayer() {
+  snake.forEach(s => scene.remove(s.mesh));
+  snake = [];
+  dir = { x:1, y:0, z:0 };
+  nextDir = { x:1, y:0, z:0 };
+  for (let i = 2; i >= 0; i--) {
+    const pos = { x:-i, y:0, z:0 };
+    const mesh = new THREE.Mesh(segGeo, i === 0 ? snakeHeadMat.clone() : snakeBodyMat.clone());
+    mesh.position.copy(gridToWorld(pos));
+    mesh.castShadow = true;
+    scene.add(mesh);
+    snake.push({ ...pos, mesh });
+  }
+  const h = snake[snake.length-1].mesh.position;
+  tpHeadPrev.copy(h); tpHeadCurr.copy(h);
+}
+
+function spawnFood() {
+  if (foodMesh) scene.remove(foodMesh);
+  foodPos = randomCell();
+  foodMesh = new THREE.Mesh(foodGeo, foodMat.clone());
+  foodMesh.position.copy(gridToWorld(foodPos));
+  foodMesh.castShadow = true;
+  scene.add(foodMesh);
+  foodLight.position.copy(foodMesh.position);
+}
+
+// ── AI snake ──────────────────────────────────────────────────────────────────
+function initAI() {
+  const cfg = LEVELS[currentLevel - 1];
+  aiHeadMat = new THREE.MeshStandardMaterial({ color: cfg.aiHead, emissive: cfg.aiHeadEmissive, roughness: 0.3, metalness: 0.6 });
+  aiBodyMat = new THREE.MeshStandardMaterial({ color: cfg.aiBody, emissive: cfg.aiBodyEmissive, roughness: 0.5, metalness: 0.4 });
+  aiDir = { x:-1, y:0, z:0 };
+  // Spawn AI on the right side, offset from player (player is at z=0)
+  for (let i = 2; i >= 0; i--) {
+    const pos = { x: GRID/2 - 1 - i, y:0, z: 6 };
+    const mesh = new THREE.Mesh(segGeo, i === 0 ? aiHeadMat.clone() : aiBodyMat.clone());
+    mesh.position.copy(gridToWorld(pos));
+    mesh.castShadow = true;
+    scene.add(mesh);
+    aiSnake.push({ ...pos, mesh });
+  }
+  aiActive = true;
+}
+
+function clearAI() {
+  aiSnake.forEach(s => scene.remove(s.mesh));
+  aiSnake = [];
+  aiActive = false;
+}
+
+function respawnAI() {
+  clearAI();
+  setTimeout(() => { if (running && LEVELS[currentLevel - 1].hasAI) initAI(); }, 2500);
+}
+
+// BFS: returns first direction toward goal, avoiding obstacles
+function bfsNextDir(start, goal, obstacles) {
+  const DIRS = [{ x:1,z:0 },{ x:-1,z:0 },{ x:0,z:1 },{ x:0,z:-1 }];
+  const queue = [{ x: start.x, z: start.z, firstDir: null }];
+  const visited = new Set([cellKey(start)]);
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const d of DIRS) {
+      const nx = cur.x + d.x, nz = cur.z + d.z;
+      if (nx < -GRID/2 || nx >= GRID/2 || nz < -GRID/2 || nz >= GRID/2) continue;
+      const key = `${nx},${nz}`;
+      if (obstacles.has(key) || visited.has(key)) continue;
+      const fd = cur.firstDir || { x:d.x, y:0, z:d.z };
+      if (nx === goal.x && nz === goal.z) return fd;
+      visited.add(key);
+      queue.push({ x: nx, z: nz, firstDir: fd });
+    }
+  }
+  return null;
+}
+
+function stepAI() {
+  if (!aiActive || aiSnake.length === 0) return;
+  const head = aiSnake[aiSnake.length - 1];
+
+  const obstacles = new Set([
+    ...snake.map(cellKey),
+    ...aiSnake.slice(1).map(cellKey),
+  ]);
+
+  const best = bfsNextDir(head, foodPos, obstacles);
+  if (best) {
+    aiDir = best;
+  } else {
+    const DIRS = [{ x:1,y:0,z:0 },{ x:-1,y:0,z:0 },{ x:0,y:0,z:1 },{ x:0,y:0,z:-1 }];
+    const allObs = new Set([...snake.map(cellKey), ...aiSnake.slice(1).map(cellKey)]);
+    const safe = DIRS.filter(d => {
+      const nx = head.x+d.x, nz = head.z+d.z;
+      return nx >= -GRID/2 && nx < GRID/2 && nz >= -GRID/2 && nz < GRID/2 && !allObs.has(`${nx},${nz}`);
+    });
+    if (safe.length) aiDir = safe[Math.floor(Math.random()*safe.length)];
+  }
+
+  const nh = { x: head.x + aiDir.x, y:0, z: head.z + aiDir.z };
+
+  if (nh.x < -GRID/2 || nh.x >= GRID/2 || nh.z < -GRID/2 || nh.z >= GRID/2) { respawnAI(); return; }
+  if (aiSnake.slice(1).some(s => s.x === nh.x && s.z === nh.z)) { respawnAI(); return; }
+
+  const aiAte = nh.x === foodPos.x && nh.z === foodPos.z;
+  if (!aiAte) { const t = aiSnake.shift(); scene.remove(t.mesh); }
+
+  if (aiSnake.length > 0) aiSnake[aiSnake.length-1].mesh.material = aiBodyMat.clone();
+
+  const hm = new THREE.Mesh(segGeo, aiHeadMat.clone());
+  hm.position.copy(gridToWorld(nh));
+  hm.castShadow = true;
+  scene.add(hm);
+  aiSnake.push({ ...nh, mesh: hm });
+
+  if (aiAte) spawnFood(); // AI ate — respawn food, no score for player
+
+  // AI head overlaps player — just pass through, no penalty
+}
+
+// ── Snake step ────────────────────────────────────────────────────────────────
+function step() {
+  if (snake.length > 0) tpHeadPrev.copy(snake[snake.length-1].mesh.position);
+
+  dir = { ...nextDir };
+  const head = snake[snake.length - 1];
+  const nh = { x: head.x + dir.x, y: head.y + dir.y, z: head.z + dir.z };
+
+  if (nh.x < -GRID/2 || nh.x >= GRID/2 || nh.z < -GRID/2 || nh.z >= GRID/2) return gameOver();
+
+  const ateFood = nh.x === foodPos.x && nh.y === foodPos.y && nh.z === foodPos.z;
+
+  if (!ateFood) { const tail = snake.shift(); scene.remove(tail.mesh); }
+  if (snake.length > 0) snake[snake.length-1].mesh.material = snakeBodyMat.clone();
+
+  const hm = new THREE.Mesh(segGeo, snakeHeadMat.clone());
+  hm.position.copy(gridToWorld(nh));
+  hm.castShadow = true;
+  scene.add(hm);
+  snake.push({ ...nh, mesh: hm });
+  tpHeadCurr.copy(hm.position);
+
+  if (ateFood) {
+    eatSound.currentTime = 0;
+    eatSound.play();
+    spawnParticles(foodMesh.position.clone(), currentParticleColor);
+    score++;
+    scoreEl.textContent = score;
+    updateHUD();
+
+    if (score % SPEED_UP_EVERY === 0) {
+      tickInterval = Math.max(LEVELS[currentLevel-1].tickMin, tickInterval - 12);
+    }
+
+    spawnFood();
+
+    if (score >= LEVELS[currentLevel-1].scoreTarget) {
+      running = false;
+      levelUpSound.currentTime = 0;
+      levelUpSound.play();
+      setTimeout(advanceLevel, 600);
+      return;
+    }
+  }
+
+  stepAI();
+}
+
+// ── Game over / hit ──────────────────────────────────────────────────────────
+function gameOver() {
+  lives--;
+  updateLivesHUD();
+
+  // Flash snake red
+  snake.forEach(s => {
+    s.mesh.material = new THREE.MeshStandardMaterial({ color: 0xff2244, emissive: 0x880011, roughness: 0.4 });
+  });
+
+  if (lives > 0) {
+    // Still has lives — pause briefly then respawn
+    running = false;
+    setTimeout(() => {
+      respawnPlayer();
+      running = true;
+      lastTick = performance.now();
+    }, 800);
+    return;
+  }
+
+  // No lives left — real game over
+  running = false;
+  dead = true;
+  gameOverSound.currentTime = 0;
+  gameOverSound.play();
+  setTimeout(() => {
+    overlay.innerHTML = `
+      <div id="game-over-msg">GAME OVER</div>
+      <div id="final-score">SCORE: ${score} &nbsp;·&nbsp; BEST: ${highScore}</div>
+      <div class="btn-row">
+        <button id="start-btn">PLAY AGAIN</button>
+        <button class="btn-quit" id="quit-btn">QUIT</button>
+      </div>
+      <div class="controls" style="margin-top:16px">ARROW KEYS — move &nbsp;|&nbsp; T — 3rd-person view</div>
+    `;
+    overlay.classList.remove('hidden');
+    document.getElementById('start-btn').addEventListener('click', () => {
+      playStartSound();
+      currentLevel = 1;
+      document.documentElement.style.setProperty('--accent', LEVELS[0].uiAccent);
+      document.documentElement.style.setProperty('--sub',    LEVELS[0].uiSub);
+      overlay.classList.add('hidden');
+      initGame(false);
+    });
+    document.getElementById('quit-btn').addEventListener('click', () => {
+      overlay.innerHTML = `
+        <h1>SNAKE 3D</h1>
+        <p class="sub">Navigate the grid. Don't bite yourself.</p>
+        <button id="start-btn">START</button>
+        <div class="controls">ARROW KEYS — move &nbsp;|&nbsp; T — 3rd-person view</div>
+      `;
+      document.documentElement.style.setProperty('--accent', LEVELS[0].uiAccent);
+      document.documentElement.style.setProperty('--sub',    LEVELS[0].uiSub);
+      document.getElementById('start-btn').addEventListener('click', () => {
+        playStartSound();
+        currentLevel = 1;
+        overlay.classList.add('hidden');
+        initGame();
+      });
+    });
+  }, 800);
+}
+
+// ── Level advancement ─────────────────────────────────────────────────────────
+function advanceLevel() {
+  if (currentLevel >= LEVELS.length) { showWin(); return; }
+  currentLevel++;
+  const cfg = LEVELS[currentLevel - 1];
+  const c = cfg.uiAccent;
+  overlay.innerHTML = `
+    <div style="font-size:52px;letter-spacing:6px;color:${c};text-shadow:0 0 24px ${c};margin-bottom:14px">${cfg.name}</div>
+    <div style="font-size:17px;color:${cfg.uiSub};margin-bottom:10px">${cfg.hasAI ? '⚠  AI OPPONENT INCOMING' : 'SPEED INCREASED'}</div>
+    <div style="font-size:13px;color:${cfg.uiSub};margin-bottom:34px;opacity:0.7">Reach ${cfg.scoreTarget} points to win the level</div>
+    <button id="start-btn" style="border-color:${c};color:${c}">CONTINUE</button>
+    <div class="controls" style="color:${cfg.uiSub}">ARROW KEYS — move &nbsp;|&nbsp; T — 3rd-person view</div>
+  `;
+  // Update CSS vars so button hover works correctly
+  document.documentElement.style.setProperty('--accent', c);
+  document.documentElement.style.setProperty('--sub',    cfg.uiSub);
+  overlay.classList.remove('hidden');
+  document.getElementById('start-btn').addEventListener('click', () => {
+    playStartSound();
+    overlay.classList.add('hidden');
+    initGame(true);
+  });
+}
+
+function showWin() {
+  overlay.innerHTML = `
+    <div style="font-size:52px;letter-spacing:6px;color:#ffee00;text-shadow:0 0 30px #ffee00;margin-bottom:14px">YOU WIN!</div>
+    <div style="font-size:18px;color:#ffaa44;margin-bottom:8px">All 5 levels conquered</div>
+    <div style="font-size:14px;color:#aa7733;margin-bottom:34px">Score: ${score} &nbsp;·&nbsp; Best: ${highScore}</div>
+    <button id="start-btn" style="border-color:#ffee00;color:#ffee00">PLAY AGAIN</button>
+  `;
+  document.documentElement.style.setProperty('--accent', '#ffee00');
+  document.documentElement.style.setProperty('--sub',    '#aa7733');
+  overlay.classList.remove('hidden');
+  document.getElementById('start-btn').addEventListener('click', () => {
+    playStartSound();
+    currentLevel = 1;
+    overlay.classList.add('hidden');
+    initGame(false);
+  });
+}
+
+// ── Controls ──────────────────────────────────────────────────────────────────
+const dirMap = {
+  ArrowUp:    { x:0, y:0, z:-1 }, ArrowDown:  { x:0, y:0, z: 1 },
+  ArrowLeft:  { x:-1,y:0, z: 0 }, ArrowRight: { x:1, y:0, z: 0 },
+};
+
+let paused = false;
+const pauseOverlay = document.getElementById('pause-overlay');
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !dead) {
+    paused = !paused;
+    running = !paused;
+    pauseOverlay.classList.toggle('hidden', !paused);
+    if (!paused) lastTick = performance.now();
+    e.preventDefault();
+    return;
+  }
+  if (!running) return;
+  const nd = dirMap[e.key];
+  if (nd) {
+    if (nd.x === -dir.x && nd.z === -dir.z) return;
+    nextDir = nd; e.preventDefault();
+  }
+});
+
+// ── Camera ────────────────────────────────────────────────────────────────────
+let thirdPerson = false;
+const tpCamPos  = new THREE.Vector3(0, 28, 0);
+const tpHeadPrev = new THREE.Vector3();
+const tpHeadCurr = new THREE.Vector3();
+
+window.addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 't') return;
+  thirdPerson = !thirdPerson;
+  if (!thirdPerson) {
+    camera.position.set(0, 28, 0); camera.lookAt(0,0,0); camera.up.set(0,1,0);
+  } else {
+    camera.up.set(0,1,0); camera.rotation.set(-Math.atan2(8,7), 0, 0);
+  }
+});
+
+// ── Animation loop ────────────────────────────────────────────────────────────
+let prev = 0;
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = (now - prev) / 1000;
+  prev = now;
+
+  updateParticles(dt);
+
+  if (foodMesh) {
+    foodMesh.rotation.y += dt * 1.8;
+    foodMesh.position.y = foodPos.y + Math.sin(now * 0.003) * 0.15;
+    foodLight.position.copy(foodMesh.position);
+    foodLight.intensity = 2 + Math.sin(now * 0.006) * 1.2;
+  }
+
+  if (running && snake.length > 0) {
+    const head = snake[snake.length-1];
+    head.mesh.material.emissiveIntensity = 0.1 + Math.sin(now * 0.008) * 0.08;
+    pointLight.position.copy(head.mesh.position);
+    pointLight.intensity = 1.5 + Math.sin(now * 0.01) * 0.8;
+  }
+
+  if (thirdPerson && snake.length > 0) {
+    const t = running ? Math.min(1, (now - lastTick) / tickInterval) : 1;
+    const ease = t * t * (3 - 2 * t);
+    const target = tpHeadPrev.clone().lerp(tpHeadCurr, ease).add(new THREE.Vector3(0, 8, 7));
+    tpCamPos.lerp(target, Math.min(1, dt * 10));
+    camera.position.copy(tpCamPos);
+  }
+
+  if (running && now - lastTick >= tickInterval) {
+    lastTick = now;
+    step();
+  }
+
+  renderer.render(scene, camera);
+}
+
+// ── Start ─────────────────────────────────────────────────────────────────────
+document.getElementById('start-btn').addEventListener('click', () => {
+  playStartSound();
+  overlay.classList.add('hidden');
+  initGame();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+animate(0);
+</script>
+</body>
+</html>
